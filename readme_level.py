@@ -1,10 +1,15 @@
 """Module that contains all the logic about the levelsystem."""
 from os import getenv
 from datetime import datetime
-from logging import exception, info
+from logging import info
 from requests import post
+from requests.exceptions import RequestException
 from graphql_query import REQUEST_QUERY
 from readme_data import ReadmeLevelData
+
+
+class GithubApiError(Exception):
+    """Raised if the user data could not be fetched from the github api"""
 
 
 class ReadmeLevel:
@@ -19,47 +24,43 @@ class ReadmeLevel:
         self.current_ep: int = 0
         self.current_level: int = 1
 
-    def fetch_user_data(self) -> dict[str, int] | None:
+    def fetch_user_data(self) -> dict[str, int]:
         """Fetches the user data from github api"""
 
-        if not getenv("INPUT_GITHUB_TOKEN"):
-            exception("an error with the github token occurred")
+        github_token: str | None = getenv("INPUT_GITHUB_TOKEN")
 
-        auth_header = {"Authorization": "Bearer " +
-                       getenv("INPUT_GITHUB_TOKEN")}
-        response = post("https://api.github.com/graphql",
-                        json={"query": REQUEST_QUERY}, headers=auth_header, timeout=2)
+        if not github_token:
+            raise GithubApiError("the github token is missing")
 
-        if response.status_code == 200:
-            info("request to github api was successfull")
+        auth_header = {"Authorization": f"Bearer {github_token}"}
 
+        try:
+            response = post("https://api.github.com/graphql",
+                            json={"query": REQUEST_QUERY}, headers=auth_header, timeout=10)
+            response.raise_for_status()
             response_data = response.json()
+        except RequestException as request_error:
+            raise GithubApiError(f"request to github api failed: {request_error}") \
+                from request_error
 
-            current_year = datetime.now().year
-            total_contribution = []
+        # graphql errors (e.g. unknown user) are returned with status code 200
+        try:
+            user = response_data["data"]["user"]
 
-            while current_year >= 2015:
-                contribution_count = (response_data["data"]["user"]
-                        ["_" + str(current_year)]["contributionCalendar"]["totalContributions"])
+            user_data = {
+                "totalContributions": sum(
+                    user[f"_{year}"]["contributionCalendar"]["totalContributions"]
+                    for year in range(2015, datetime.now().year + 1)),
+                "totalFollowers": user["followers"]["totalCount"],
+                "totalRepositories": user["repositories"]["totalCount"]
+            }
+        except (KeyError, TypeError) as data_error:
+            raise GithubApiError(
+                f"github api returned no valid user data: {response_data}") from data_error
 
-                total_contribution.append(contribution_count)
-                current_year -= 1
+        info("request to github api was successful")
 
-
-            user_data = {}
-
-            user_data["totalContributions"] = sum(total_contribution)
-
-            user_data["totalFollowers"] = (response_data["data"]["user"]
-                                           ["followers"]["totalCount"])
-
-            user_data["totalRepositories"] = (response_data["data"]["user"]
-                                           ["repositories"]["totalCount"])
-
-            return user_data
-
-        exception("request to github api failed")
-        return None
+        return user_data
 
     def calc_current_ep(self) -> int:
         """Calculates the current user experience points"""
@@ -101,19 +102,16 @@ class ReadmeLevel:
         # get current user experience points
         current_ep: int = self.calc_current_ep()
 
-        while current_ep >= self.ep_to_next_level:
-
-            if self.current_level > self.max_level:
-                self.current_level = self.max_level
-                break
+        while self.current_level < self.max_level and current_ep >= self.ep_to_next_level:
 
             # increase user level
             self.current_level += 1
             current_ep -= self.ep_to_next_level
             self.ep_to_next_level += 100
 
-        percentage_level = self.percentage_ep_level(
-            current_ep, self.ep_to_next_level)
+        # at max level the ep can exceed the ep to the next level
+        percentage_level = min(self.percentage_ep_level(
+            current_ep, self.ep_to_next_level), 100.0)
 
         # sync current ep
         self.current_ep = current_ep

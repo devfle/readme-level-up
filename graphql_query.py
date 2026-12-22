@@ -9,8 +9,9 @@ contribution_list = []
 # in a later version we can replace the 2015 date with user input
 while current_year >= 2015:
 
+    start_date = f"{current_year}-01-01T00:00:00"
     temp_query = f"""
-                    {"_" + str(current_year)}: contributionsCollection(from: "{str(current_year)}-01-01T00:00:00") {{
+                    _{current_year}: contributionsCollection(from: "{start_date}") {{
                         contributionCalendar {{
                             totalContributions
                         }}

@@ -3,9 +3,11 @@ Unit Tests for main.py
 """
 
 import os
+import runpy
+import tempfile
 import unittest
 from unittest.mock import patch, MagicMock
-from main import draw_progress_bar, generate_content
+from main import draw_progress_bar, generate_content, is_enabled
 
 
 class TestMainFile(unittest.TestCase):
@@ -62,6 +64,50 @@ class TestMainFile(unittest.TestCase):
             # we check only if return value is from type str because the spaces makes
             # it realy difficult to check for isEqual
             self.assertIsInstance(replace_str, str)
+
+    def test_is_enabled(self) -> None:
+        """Tests the parsing of boolean inputs"""
+
+        for value, expected in (("true", True), ("True", True), ("1", True),
+                                ("false", False), ("False", False), ("0", False),
+                                ("no", False), ("off", False), ("", False)):
+            with self.subTest(value=value), patch.dict(os.environ, {"INPUT_TEST": value}):
+                self.assertEqual(is_enabled("INPUT_TEST"), expected)
+
+    def test_show_ep_info(self) -> None:
+        """Tests that the ep information can be turned off"""
+
+        mock_readme_instance = MagicMock()
+        mock_readme_instance.get_current_level = {
+            "current_level": 10, "percentage_level": 20}
+
+        for value, expected in (("true", True), ("false", False)):
+            with self.subTest(value=value), \
+                    patch.dict(os.environ, {"INPUT_SHOW_EP_INFO": value}), \
+                    patch("main.draw_progress_bar", return_value=""):
+                content: str = generate_content(mock_readme_instance, "", "")
+                self.assertEqual("experience points" in content, expected)
+
+    def test_readme_is_unchanged_on_api_error(self) -> None:
+        """Tests that the script fails without touching the readme if the api fails"""
+
+        readme_content: str = ("<!--README_LEVEL_UP:START-->\nlevel: 42\n"
+                               "<!--README_LEVEL_UP:END-->\n")
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            readme_path: str = os.path.join(temp_dir, "README.md")
+            with open(readme_path, mode="w", encoding="utf-8") as readme_file:
+                readme_file.write(readme_content)
+
+            with patch.dict(os.environ, {"INPUT_README_PATH": readme_path,
+                                         "INPUT_GITHUB_TOKEN": ""}), \
+                    self.assertRaises(SystemExit) as system_exit:
+                runpy.run_module("main", run_name="__main__")
+
+            self.assertEqual(system_exit.exception.code, 1)
+
+            with open(readme_path, mode="r", encoding="utf-8") as readme_file:
+                self.assertEqual(readme_file.read(), readme_content)
 
 
 if __name__ == '__main__':
