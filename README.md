@@ -25,12 +25,15 @@ on:
   workflow_dispatch:
   schedule:
     - cron: '0 08 * * *'
+# required to push the updated readme
+permissions:
+  contents: write
 jobs:
   update-readme:
     runs-on: ubuntu-latest
     steps:
       - name: checkout project
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: update markdown file
         uses: devfle/readme-level-up@main
         with:
