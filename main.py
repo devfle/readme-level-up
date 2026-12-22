@@ -1,9 +1,10 @@
 """The main file of this project."""
 from os import getenv
 from re import sub
+from sys import exit as sys_exit
 from operator import itemgetter
-from logging import basicConfig, INFO
-from readme_level import ReadmeLevel
+from logging import basicConfig, error, INFO
+from readme_level import GithubApiError, ReadmeLevel
 
 # set default config for application logging
 basicConfig(
@@ -11,6 +12,11 @@ basicConfig(
     format="%(asctime)s %(levelname)s %(message)s",
     datefmt="%Y-%m-%d %H:%M:%S"
 )
+
+
+def is_enabled(env_name: str) -> bool:
+    """Checks if a boolean action input is enabled (inputs are always strings)"""
+    return getenv(env_name, "").strip().lower() not in ("", "false", "0", "no", "off")
 
 
 def draw_progress_bar(current_progress: float | int) -> str:
@@ -58,7 +64,7 @@ def generate_content(readme_instance: ReadmeLevel, start_section: str, end_secti
             f"{ getenv('INPUT_CARD_TITLE') if getenv('INPUT_CARD_TITLE') else '' } \n"
             f"<pre>level: { user_level } \
 { draw_progress_bar(to_next_lvl) } {round(to_next_lvl, 2)}%</pre>\n"
-            f"{ ep_information if getenv('INPUT_SHOW_EP_INFO') else '' }"
+            f"{ ep_information if is_enabled('INPUT_SHOW_EP_INFO') else '' }"
             f"{end_section}")
 
 
@@ -69,8 +75,13 @@ if __name__ == "__main__":
     END_SECTION: str = "<!--README_LEVEL_UP:END-->"
     SEARCH_PATTERN: str = fr"{START_SECTION}[\s\S]*?{END_SECTION}"
 
-    replace_str: str = generate_content(
-        ReadmeLevel(), START_SECTION, END_SECTION)
+    # stop before the readme is touched, otherwise a wrong level would be saved
+    try:
+        replace_str: str = generate_content(
+            ReadmeLevel(), START_SECTION, END_SECTION)
+    except GithubApiError as api_error:
+        error("readme was not updated: %s", api_error)
+        sys_exit(1)
 
     # update readme
     with open(README_PATH, mode="r", encoding="utf-8") as readme_file:
